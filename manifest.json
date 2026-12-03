@@ -1,0 +1,17 @@
+{
+  "name": "LAPOR WAKIL IV · STAI As-Sunnah",
+  "short_name": "Lapor Wakil IV",
+  "description": "Lapor kerusakan aset, pinjam aset, dan ajukan pemasangan spanduk di STAI As-Sunnah.",
+  "lang": "id",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F4EE",
+  "theme_color": "#0F5A31",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
