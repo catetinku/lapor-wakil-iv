@@ -7,7 +7,7 @@ window.LW4_CONFIG = {
   // 1) Tempel di sini URL Web App dari Google Apps Script (Langkah 3 di panduan).
   //    Selama masih kosong (''), aplikasi berjalan dalam MODE DEMO:
   //    data hanya tersimpan di HP/laptop yang sedang dipakai.
-  API_URL: 'https://script.google.com/macros/s/AKfycbyTgCf8xU8muETU2-Nq7awi_A7yly7PH5SyWqoRs4N55xOpMUVHCNKFF17Sn62--PPF/exec',
+  API_URL: 'https://script.google.com/macros/s/AKfycbzjHuogJb_dqsdihHTiYVuXOY_QseVBkWCcgyAzv0Ymx8t13zSNO4CwXQedCMMYsMW7/exec',
 
   // 1b) (Opsional) Link file APK Android, kalau nanti Anda membuatnya (lihat panduan).
   //     Kalau diisi, muncul tombol "Unduh APK" di HP Android. Biarkan '' kalau belum ada.
