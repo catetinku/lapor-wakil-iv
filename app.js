@@ -7,7 +7,7 @@
 
 const CFG = Object.assign({ API_URL: '', POLL_DETIK: 15, LOKASI: [], ASET: [], POSISI_SPANDUK: [], UNIT: [] }, window.LW4_CONFIG || {});
 const DEMO = !String(CFG.API_URL || '').trim();
-const VERSI_APP = '1.1.0';
+const VERSI_APP = '1.3.0';
 const app = document.getElementById('app');
 const sheetRoot = document.getElementById('sheet-root');
 const toastRoot = document.getElementById('toast-root');
@@ -30,6 +30,7 @@ function ago(s) {
   const d = Math.floor(h / 24); return d < 7 ? d + ' hari lalu' : fmtTgl(s);
 }
 const today = (plus = 0) => { const d = new Date(Date.now() + plus * 864e5); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const normHp = (v) => { let d = String(v || '').replace(/\D/g, ''); if (d.startsWith('62')) d = '0' + d.slice(2); else if (d.startsWith('8')) d = '0' + d; return d; };
 const waLink = (hp) => { let n = String(hp || '').replace(/\D/g, ''); if (n.startsWith('0')) n = '62' + n.slice(1); return n ? 'https://wa.me/' + n : ''; };
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const save = (k, v) => { localStorage.setItem(k, JSON.stringify(v)); };
@@ -63,6 +64,9 @@ const ICONS = {
   send: ['M22 2L11 13', 'M22 2l-7 20-4-9-9-4z'],
   swap: ['M17 3l4 4-4 4', 'M21 7H7', 'M7 21l-4-4 4-4', 'M3 17h14'],
   trash: ['M3 6h18', 'M8 6V4h8v2', 'M19 6l-1 14H6L5 6'],
+  grad: ['M22 10L12 5 2 10l10 5 10-5z', 'M6 12v5c3 3 9 3 12 0v-5'],
+  book: ['M4 19.5A2.5 2.5 0 0 1 6.5 17H20', 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'],
+  briefcase: ['M4 7h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z', 'M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16'],
   table: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M3 9h18', 'M3 15h18', 'M9 3v18']
 };
 function ic(n, cls = '') {
@@ -95,6 +99,16 @@ const JENIS = {
   peminjaman: { label: 'Peminjaman Aset', icon: 'box' },
   spanduk: { label: 'Pemasangan Spanduk', icon: 'banner' }
 };
+const STATUS_PENGGUNA = [['Mahasiswa', 'grad'], ['Dosen', 'book'], ['Pegawai', 'briefcase']];
+function idPerangkat() {
+  let id = null;
+  try { id = localStorage.getItem('lw4_perangkat'); } catch (e) { /* abaikan */ }
+  if (!id) {
+    id = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
+    try { localStorage.setItem('lw4_perangkat', id); } catch (e) { /* abaikan */ }
+  }
+  return id;
+}
 const UKURAN_SPANDUK = ['1 x 3 m', '1 x 4 m', '1 x 5 m', '1 x 6 m', 'Roll banner 60 x 160 cm', 'Baliho besar', 'Lainnya'];
 
 /* --------------------------------------- penggolongan kerusakan otomatis */
@@ -156,9 +170,18 @@ const Demo = (() => {
       d.users.push(u); return masuk(u);
     }
     if (b.action === 'login') {
-      const u = d.users.find((x) => x.username === un && x.password === b.password);
+      const u = d.users.find((x) => x.username === un && x.password && x.password === b.password);
       if (!u) return err('Username atau kata sandi salah.');
       if (b.mode === 'wakil' && u.peran !== 'wakil') return err('Akun ini bukan anggota Wakil IV. Silakan pilih mode Pengguna.');
+      return masuk(u);
+    }
+    if (b.action === 'masukPengguna') {
+      const nama = String(b.nama || '').trim(), dev = String(b.perangkat || '');
+      if (nama.length < 3) return err('Tulis nama lengkap Anda.');
+      if (!STATUS_PENGGUNA.some(([s]) => s === b.status)) return err('Pilih: Mahasiswa, Dosen, atau Pegawai.');
+      let u = d.users.find((x) => x.peran === 'pengguna' && x.username === 'dev:' + dev);
+      if (u) { u.nama = nama; u.unit = b.status; }
+      else { u = { id: uid('U'), nama, hp: '', unit: b.status, username: 'dev:' + dev, password: '', peran: 'pengguna' }; d.users.push(u); }
       return masuk(u);
     }
     if (b.action === 'logout') { delete d.sesi[b.token]; save(KEY, d); return ok(true); }
@@ -239,7 +262,8 @@ const st = {
   filter: { kerusakan: 'aktif', peminjaman: 'menunggu', spanduk: 'menunggu' },
   rFilter: 'semua',
   form: {}, edit: {}, lastResult: null,
-  unseen: new Set()
+  unseen: new Set(),
+  qr: null
 };
 const tagJenis = (arr, j) => (arr || []).map((x) => Object.assign(x, { _jenis: j }));
 const home = () => (S.mode === 'wakil' ? 'panel' : 'beranda');
@@ -330,50 +354,71 @@ function itemCard(x, wakil = false) {
 
 function installBanner() {
   if (isStandalone()) return '';
+  const android = /android/i.test(navigator.userAgent);
+  const apk = CFG.APK_URL && android ? `<a class="btn btn-ghost btn-sm" href="${esc(CFG.APK_URL)}" download>${ic('download')} APK</a>` : '';
   if (deferredPrompt) {
-    return `<div class="install-banner"><img src="icons/icon-192.png" alt=""><div><b>Pasang di HP</b>Buka lebih cepat dari layar utama &amp; terima notifikasi.</div><button class="btn btn-gold btn-sm" data-act="install">Pasang</button></div>`;
+    return `<div class="install-banner"><img src="icons/icon-192.png" alt=""><div><b>Pasang aplikasi di HP</b>Satu ketukan, langsung muncul di layar HP. Lain kali lapor lebih cepat.</div><div class="ib-btns"><button class="btn btn-gold btn-sm" data-act="install">Pasang</button>${apk}</div></div>`;
+  }
+  if (apk) {
+    return `<div class="install-banner"><img src="icons/icon-192.png" alt=""><div><b>Unduh aplikasi Android</b>Pasang file APK LAPOR WAKIL IV di HP Anda.</div><div class="ib-btns">${apk.replace('btn-ghost', 'btn-gold')}</div></div>`;
   }
   if (isIOS()) {
     return `<div class="install-banner"><img src="icons/icon-192.png" alt=""><div><b>Pasang di iPhone</b>Ketuk tombol <b style="display:inline">Bagikan</b> di Safari, lalu pilih <b style="display:inline">Tambah ke Layar Utama</b>.</div></div>`;
   }
   return '';
 }
+function perbaruiInstall() { document.querySelectorAll('#install-slot').forEach((el) => { el.innerHTML = installBanner(); }); }
 
 /* ================================================================ AUTH */
+function formPengguna(v) {
+  return `
+    ${field('Nama lengkap', `<input class="input" name="nama" value="${esc(v.nama)}" autocomplete="name" maxlength="100" placeholder="Contoh: Ahmad Fauzi">`)}
+    <div class="field"><label>Saya adalah</label>
+      <div class="status-pick">${STATUS_PENGGUNA.map(([s, icon]) => `
+        <label class="sp ${v.status === s ? 'on' : ''}"><input type="radio" name="status" value="${s}" ${v.status === s ? 'checked' : ''}><span class="spi">${ic(icon)}</span><b>${s}</b></label>`).join('')}
+      </div>
+    </div>
+    <button class="btn btn-primary" type="submit">${st.qr ? ic('send') + ' Masuk &amp; Lapor Sekarang' : 'Masuk'}</button>`;
+}
 function vAuth() {
-  const a = st.auth, v = a.vals, reg = a.tab === 'daftar', W = a.role === 'wakil';
+  const a = st.auth, v = a.vals, qr = !!st.qr, W = !qr && a.role === 'wakil', reg = W && a.tab === 'daftar';
+  const lok = qr && st.qr.lokasi;
   const role = (k, icon, t, d, extra = '') => `
     <button type="button" class="role ${extra} ${a.role === k ? 'on' : ''}" data-act="role" data-v="${k}">
       <span class="ri">${ic(icon)}</span><b>${t}</b><small>${d}</small>
     </button>`;
   app.innerHTML = `
   <div class="auth">
-    <div class="auth-brand">
+    <div class="auth-brand ${qr ? 'compact' : ''}">
       <img src="icons/logo-kampus.png" alt="Logo STAI As-Sunnah">
       <h1>LAPOR WAKIL IV</h1>
       <p>Layanan Sarana &amp; Prasarana · STAI As-Sunnah</p>
     </div>
-    <div class="seg">
+    ${qr ? `<div class="qr-banner">${ic('wrench')}<div><b>Lapor kerusakan${lok ? ' di ' + esc(lok) : ''}</b><small>Tulis nama, pilih status, lalu langsung lapor. Tanpa daftar, tanpa kata sandi.</small></div></div>` : `
+    <div class="roles">
+      ${role('pengguna', 'user', 'Pengguna', 'Cukup nama &amp; status')}
+      ${role('wakil', 'shield', 'Anggota Wakil IV', 'Pantau &amp; tindak lanjuti laporan', 'gold')}
+    </div>`}
+    ${W ? `<div class="seg">
       <button type="button" class="${!reg ? 'on' : ''}" data-act="auth-tab" data-v="masuk">Masuk</button>
       <button type="button" class="${reg ? 'on' : ''}" data-act="auth-tab" data-v="daftar">Daftar</button>
-    </div>
-    <div class="roles">
-      ${role('pengguna', 'user', 'Pengguna', 'Lapor kerusakan, pinjam aset, ajukan spanduk')}
-      ${role('wakil', 'shield', 'Anggota Wakil IV', 'Pantau &amp; tindak lanjuti semua laporan', 'gold')}
-    </div>
+    </div>` : ''}
     <form id="f-auth" class="card" novalidate autocomplete="on">
-      ${reg ? `
-        ${field('Nama lengkap', `<input class="input" name="nama" value="${esc(v.nama)}" autocomplete="name" placeholder="Nama sesuai identitas kampus">`)}
-        ${field('Unit / bagian', `<select class="input" name="unit">${options(W ? ['Wakil IV', ...CFG.UNIT] : CFG.UNIT, v.unit)}</select>`)}
-        ${field('No. WhatsApp', `<input class="input" name="hp" value="${esc(v.hp)}" inputmode="tel" autocomplete="tel" placeholder="08xxxxxxxxxx">`, { hint: 'Agar tim Wakil IV bisa menghubungi Anda bila perlu.' })}
-      ` : ''}
-      ${field('Username', `<input class="input" name="username" value="${esc(v.username)}" autocomplete="username" autocapitalize="none" placeholder="contoh: ahmad.fauzi">`)}
-      ${field('Kata sandi', `<input class="input" type="password" name="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="${reg ? 'Minimal 6 karakter' : 'Kata sandi Anda'}">`)}
-      ${reg && W ? field('Email Google (Gmail)', `<input class="input" type="email" name="email" value="${esc(v.email)}" autocomplete="email" autocapitalize="none" placeholder="nama@gmail.com">`, { hint: 'Spreadsheet laporan otomatis dibagikan ke email ini.' }) : ''}
-      ${reg && W ? field('Kode akses Wakil IV', `<input class="input" name="kodeAkses" value="${esc(v.kodeAkses)}" autocapitalize="characters" placeholder="Diberikan oleh pimpinan Wakil IV">`, { hint: 'Hanya anggota tim Wakil IV yang memiliki kode ini.' }) : ''}
-      <button class="btn ${W ? 'btn-gold' : 'btn-primary'}" type="submit">${reg ? 'Buat akun' : 'Masuk'} sebagai ${W ? 'Anggota Wakil IV' : 'Pengguna'}</button>
+      ${!W ? formPengguna(v) : `
+        ${reg ? `
+          ${field('Nama lengkap', `<input class="input" name="nama" value="${esc(v.nama)}" autocomplete="name" placeholder="Nama sesuai identitas kampus">`)}
+          ${field('Unit / bagian', `<select class="input" name="unit">${options(['Wakil IV', ...CFG.UNIT], v.unit)}</select>`)}
+          ${field('No. WhatsApp', `<input class="input" name="hp" value="${esc(v.hp)}" type="tel" inputmode="tel" autocomplete="tel" placeholder="08xxxxxxxxxx">`)}
+        ` : ''}
+        ${field('Username', `<input class="input" name="username" value="${esc(v.username)}" autocomplete="username" autocapitalize="none" placeholder="contoh: ahmad.fauzi">`)}
+        ${field('Kata sandi', `<input class="input" type="password" name="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="${reg ? 'Minimal 6 karakter' : 'Kata sandi Anda'}">`)}
+        ${reg ? field('Email Google (Gmail)', `<input class="input" type="email" name="email" value="${esc(v.email)}" autocomplete="email" autocapitalize="none" placeholder="nama@gmail.com">`, { hint: 'Spreadsheet laporan otomatis dibagikan ke email ini.' }) : ''}
+        ${reg ? field('Kode akses Wakil IV', `<input class="input" name="kodeAkses" value="${esc(v.kodeAkses)}" inputmode="text" autocapitalize="characters" placeholder="Diberikan oleh pimpinan Wakil IV">`, { hint: 'Hanya anggota tim Wakil IV yang memiliki kode ini.' }) : ''}
+        <button class="btn btn-gold" type="submit">${reg ? 'Buat akun' : 'Masuk'} sebagai Anggota Wakil IV</button>
+      `}
     </form>
-    ${DEMO ? `<div class="demo-note">${ic('info')}<div><b>Mode demo</b> — data hanya tersimpan di perangkat ini sampai aplikasi dihubungkan ke Google Sheets. Coba akun <b>ahmad / demo123</b> (Pengguna) atau <b>wakil4 / demo123</b> (Wakil IV). Kode akses saat daftar Wakil IV: <b>WAKIL4</b>.</div></div>` : ''}
+    <div id="install-slot">${installBanner()}</div>
+    ${DEMO ? `<div class="demo-note">${ic('info')}<div><b>Mode demo</b> — data hanya tersimpan di perangkat ini sampai aplikasi dihubungkan ke Google Sheets. Akun Wakil IV contoh: <b>wakil4 / demo123</b>, kode akses saat daftar: <b>WAKIL4</b>.</div></div>` : ''}
     <p class="foot">Wakil IV · STAI As-Sunnah · v${VERSI_APP}</p>
   </div>`;
 }
@@ -383,8 +428,21 @@ function keepAuthVals() {
 }
 async function submitAuth(form, btn) {
   const f = Object.fromEntries(new FormData(form));
-  const reg = st.auth.tab === 'daftar', role = st.auth.role;
+  const role = st.qr ? 'pengguna' : st.auth.role, reg = role === 'wakil' && st.auth.tab === 'daftar';
   try {
+    if (role === 'pengguna') {
+      const nama = String(f.nama || '').trim();
+      if (nama.length < 3) throw new Error('Tulis nama lengkap Anda.');
+      if (!STATUS_PENGGUNA.some(([s]) => s === f.status)) throw new Error('Pilih: Mahasiswa, Dosen, atau Pegawai.');
+      return await withBtn(btn, 'Masuk…', async () => {
+        const r = await api('masukPengguna', { nama, status: f.status, perangkat: idPerangkat() });
+        S = { token: r.token, user: r.user, mode: 'pengguna' };
+        save('lw4_sesi', S); st.auth.vals = {}; resetData();
+        toast(`Ahlan wa sahlan, ${firstName(r.user.nama)}!`, 'ok');
+        if (!bukaLaporDariQR()) go(home());
+        startPolling();
+      });
+    }
     if (reg) {
       if (!f.nama?.trim()) throw new Error('Nama lengkap wajib diisi.');
       if (!/^[a-z0-9._-]{3,30}$/i.test(f.username || '')) throw new Error('Username 3–30 karakter: huruf, angka, titik, atau garis bawah.');
@@ -443,7 +501,7 @@ function vBeranda() {
       <button class="feature tile" data-act="go" data-v="pinjam"><span class="fi">${ic('box')}</span><span><span class="ft">Pinjam Aset</span><span class="fd">Proyektor, sound, kursi, tenda, dan lainnya</span></span></button>
       <button class="feature tile gold" data-act="go" data-v="spanduk"><span class="fi">${ic('banner')}</span><span><span class="ft">Pasang Spanduk</span><span class="fd">Ajukan izin &amp; posisi pemasangan</span></span></button>
     </div>
-    ${installBanner()}
+    <div id="install-slot">${installBanner()}</div>
     <div class="sec-title"><h4>Pengajuan terakhir</h4>${recent.length ? '<button class="link-btn" data-act="go" data-v="riwayat">Lihat semua</button>' : ''}</div>
     <div class="list" id="my-list">${myListHtml(recent)}</div>
   </main>
@@ -655,6 +713,7 @@ function vSukses() {
       <button class="btn btn-ghost" data-act="go" data-v="riwayat">Lihat riwayat</button>
       <button class="btn btn-primary" data-act="go" data-v="beranda">Ke beranda</button>
     </div>
+    <div id="install-slot">${installBanner()}</div>
   </main>`;
 }
 
@@ -683,11 +742,11 @@ function vProfil() {
       <div class="avatar" style="${W ? '' : 'background:var(--g700)'}">${esc(initials(u.nama))}</div>
       <div style="min-width:0">
         <b style="font-size:17px;display:block">${esc(u.nama)}</b>
-        <div class="meta">${esc(u.unit || '-')} · @${esc(u.username)}</div>
+        <div class="meta">${/^(hp|dev):/.test(String(u.username || '')) ? esc(u.unit || 'Pengguna') : esc(u.unit || '-') + ' · @' + esc(u.username)}</div>
         <div class="badges"><span class="badge ${W ? 'gold' : 'green'}">${W ? 'Mode Anggota Wakil IV' : 'Mode Pengguna'}</span></div>
       </div>
     </div>
-    ${installBanner()}
+    <div id="install-slot">${installBanner()}</div>
     <div class="sec-title"><h4>Pengaturan</h4></div>
     <div class="menu">
       <button data-act="notif">${ic('bell')} Notifikasi <small>${permTxt}</small></button>
@@ -1055,8 +1114,8 @@ async function kompres(file, max, q) {
 
 /* ============================================================ PEMASANGAN */
 let deferredPrompt = null;
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; if (['beranda', 'profil'].includes(st.view)) render(); });
-window.addEventListener('appinstalled', () => { deferredPrompt = null; toast('Aplikasi terpasang di HP Anda.', 'ok'); });
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; perbaruiInstall(); });
+window.addEventListener('appinstalled', () => { deferredPrompt = null; perbaruiInstall(); toast('Aplikasi terpasang di HP Anda.', 'ok'); });
 
 /* ============================================================== EVENT */
 document.addEventListener('click', async (e) => {
@@ -1084,7 +1143,7 @@ document.addEventListener('click', async (e) => {
     case 'notif': mintaNotif(); break;
     case 'sheet': bukaSheet(); break;
     case 'install':
-      if (deferredPrompt) { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; render(); }
+      if (deferredPrompt) { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; perbaruiInstall(); }
       break;
     case 'refresh':
       toast('Memuat ulang…');
@@ -1112,6 +1171,11 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('input', (e) => {
   const form = e.target.form; if (!form || !e.target.name) return;
+  if (form.id === 'f-auth' && e.target.name === 'status') {
+    form.querySelectorAll('.sp').forEach((c) => c.classList.toggle('on', c.querySelector('input').checked));
+    st.auth.vals.status = e.target.value;
+    return;
+  }
   const key = { 'f-lapor': 'lapor', 'f-pinjam': 'pinjam', 'f-spanduk': 'spanduk' }[form.id];
   if (!key || !st.form[key]) return;
   st.form[key][e.target.name] = e.target.value;
@@ -1122,7 +1186,7 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', async (e) => {
   const inp = e.target;
-  if (inp.name === 'dampak') inp.dispatchEvent(new Event('input', { bubbles: true }));
+  if (inp.name === 'dampak' || inp.name === 'status') inp.dispatchEvent(new Event('input', { bubbles: true }));
   if (!inp.matches('[data-photo]') || !inp.files?.[0]) return;
   const key = inp.dataset.photo, box = inp.closest('.photo-box');
   try {
@@ -1133,12 +1197,35 @@ document.addEventListener('change', async (e) => {
   } catch (err) { toast(err.message, 'red'); }
 });
 
+/* ================================================ SCAN QR → LANGSUNG LAPOR */
+// QR berisi alamat aplikasi + ?lapor=1&lokasi=Nama%20Lokasi
+function bacaQR() {
+  const p = new URLSearchParams(location.search);
+  if (!p.has('lapor') && !p.has('lokasi')) return;
+  st.qr = { lokasi: String(p.get('lokasi') || '').trim().slice(0, 150) };
+  st.auth.role = 'pengguna';
+  history.replaceState(null, '', location.pathname);
+}
+function bukaLaporDariQR() {
+  if (!st.qr) return false;
+  const lokasi = st.qr.lokasi;
+  st.qr = null;
+  if (S.mode !== 'pengguna') {
+    S.mode = 'pengguna'; save('lw4_sesi', S); resetData(); startPolling();
+    toast('Beralih ke Mode Pengguna untuk melapor. Kembali ke Mode Wakil IV lewat menu Profil.', 'ok', 6000);
+  }
+  st.form.lapor = { barang: '', deskripsi: '', lokasi: lokasi || '', dampak: '', foto: '', prev: '' };
+  go('lapor');
+  return true;
+}
+
 /* ============================================================== MULAI */
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   navigator.serviceWorker.register('sw.js').catch(() => { /* abaikan */ });
 }
+bacaQR();
 render();
-if (S.token) startPolling();
+if (S.token) { startPolling(); bukaLaporDariQR(); }
 
 // Perbarui label "x menit lalu" tiap menit
 setInterval(() => { if (!sheetOpen() && ['beranda', 'riwayat'].includes(st.view)) refreshMyList(); }, 60000);
